@@ -1,84 +1,35 @@
-name: Build and Push OptScale Microservices
-
+name: Validate OptScale deployment manifests
+run-name: Validate OptScale deployment manifests - started by ${{ github.actor }}
+permissions: read-all
 on:
-  push:
-    branches:
-      - integration
+  pull_request:
+    types: [opened, synchronize]
+    paths:
+      - 'optscale-deploy/**'
+      - '.github/workflows/test_optscale_deploy.yaml'
   workflow_dispatch:
 
 jobs:
-  build-and-push:
+  validate_deployment_manifests:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - name: Check out code
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
         with:
-          fetch-depth: 0
+          python-version: '3.12'
 
-      - name: Login to Docker Hub
-        uses: docker/login-action@v4
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_ACCESS_TOKEN }}
-
-      - name: Build ALL Microservices
+      - name: Validate Compose files
+        working-directory: optscale-deploy/compose
         run: |
-          # The master build.sh script is located at the root of the repository
-          chmod +x build.sh
-          
-          echo "Building all 30+ OptScale microservices..."
-          # Run the main build script (standard docker, no nerdctl required on runner)
-          ./build.sh
+          cp .env.example .env
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f docker-compose.unified.yml config --quiet
 
-      - name: Retag and Push Microservices
-        env:
-          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-        run: |
-          HUB_USER=$(echo "$DOCKER_USERNAME" | tr '[:upper:]' '[:lower:]')
-          echo "Using Docker Hub Account: $HUB_USER"
-          
-          # Find all newly built images starting with 'hystax/'
-          docker images --format '{{.Repository}}:{{.Tag}}' | grep 'hystax/' | grep -v '<none>' | while read -r IMAGE; do
-              
-              # Extract app name and tag (e.g., hystax/auth:local -> auth:local)
-              APP_NAME=${IMAGE##*/}
-              NEW_TAG="$HUB_USER/$APP_NAME"
-              
-              echo "----------------------------------------"
-              echo "Tagging: $IMAGE -> $NEW_TAG"
-              docker tag "$IMAGE" "$NEW_TAG"
-              
-              echo "Pushing: $NEW_TAG"
-              docker push "$NEW_TAG"
-          done
+      - name: Install test dependencies
+        run: python -m pip install pytest PyYAML
 
-      - name: Pull and Push 3rd-Party Database Images
-        env:
-          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-        run: |
-          HUB_USER=$(echo "$DOCKER_USERNAME" | tr '[:upper:]' '[:lower:]')
-          
-          THIRD_PARTY_IMAGES=(
-              "clickhouse/clickhouse-server:24.12"
-              "curlimages/curl:latest"
-              "gcr.io/etcd-development/etcd:v3.2.13"
-              "rabbitmq:4.1.4-management-alpine"
-              "thanosio/thanos:v0.39.1"
-              "nginx:1.27-alpine"
-          )
-          
-          for BASE_IMAGE in "${THIRD_PARTY_IMAGES[@]}"; do
-              echo "----------------------------------------"
-              echo "Pulling: $BASE_IMAGE"
-              docker pull "$BASE_IMAGE"
-              
-              SHORT_NAME=$(echo "$BASE_IMAGE" | awk -F'/' '{print $NF}')
-              NEW_TAG="$HUB_USER/$SHORT_NAME"
-              
-              echo "Tagging: $BASE_IMAGE -> $NEW_TAG"
-              docker tag "$BASE_IMAGE" "$NEW_TAG"
-              
-              echo "Pushing: $NEW_TAG"
-              docker push "$NEW_TAG"
-          done
+      - name: Validate compose and k8s parity
+        run: python -m pytest optscale-deploy/tests
