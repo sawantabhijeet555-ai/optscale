@@ -11,7 +11,7 @@ on:
     types: [opened, synchronize]
     paths:
       - 'optscale-deploy/**'
-      - '.github/workflows/test_optscale_deploy.yaml'
+      - '.github/workflows/ci.yml'
 
   workflow_dispatch:
 
