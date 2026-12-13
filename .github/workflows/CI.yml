@@ -1,11 +1,6 @@
 
 name: Build and Push OptScale Docker Images
 
-run-name: Build and Push - started by ${{ github.actor }}
-
-permissions:
-  contents: read
-
 on:
   push:
     branches:
